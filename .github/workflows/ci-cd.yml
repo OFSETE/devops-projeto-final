@@ -1,0 +1,76 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    # Setup Node.js
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '20'
+
+    # Backend
+    - name: Install Backend Dependencies
+      run: cd backend && npm ci
+
+    - name: Generate Prisma Client
+      run: cd backend && npx prisma generate
+
+    # Frontend
+    - name: Install Frontend Dependencies
+      run: cd frontend && npm ci
+
+    - name: Run ESLint
+      run: cd frontend && npm run lint
+
+    - name: Build Frontend
+      run: cd frontend && npm run build
+      env:
+        VITE_API_URL: ${{ secrets.VITE_API_URL || 'https://sua-api.onrender.com/api' }}
+
+    # Docker Build Verification (opcional para CI)
+    - name: Verify Docker Compose Build
+      run: docker-compose build
+
+  deploy-frontend:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: '20'
+
+    - name: Install & Build Frontend
+      run: |
+        cd frontend
+        npm ci
+        npm run build
+      env:
+        VITE_API_URL: ${{ secrets.VITE_API_URL || 'https://sua-api.onrender.com/api' }}
+        
+    - name: Deploy to Cloudflare Pages
+      uses: cloudflare/pages-action@v1
+      with:
+        apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        projectName: 'devops-frontend'
+        directory: 'frontend/dist'
+        gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+  # O Deploy do backend dependeria da plataforma escolhida (ex: Render, Railway, etc).
+  # No Render, por exemplo, o deploy pode ser automático vinculando o repositório.
